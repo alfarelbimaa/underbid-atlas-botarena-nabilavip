@@ -5,6 +5,7 @@
 import { runDuel, runRoundRobinLeague, compareBotVersions } from './duel-engine.js';
 import { BOT_ROSTER, TAKTIK_V1, TAKTIK_V2, botById } from './bots.js';
 import { BOT_INTERFACE_EXAMPLE, exportDuelLogJson, importDuelLogJson, compileCustomBot } from './bot-interface.js';
+import { analyseLeague, scoutingLine, seatAdvantageNote } from './league-analytics.js';
 
 const app = document.getElementById('app');
 const params = new URLSearchParams(location.search);
@@ -167,6 +168,24 @@ export function renderReplay() {
   });
 }
 
+function analyticsSection(league) {
+  const analysis = analyseLeague(league, BOT_ROSTER);
+  const scoutRows = analysis.rows.map((row) => `<tr>
+    <td><strong>${esc(row.botName)}</strong></td>
+    <td>${row.elo}</td>
+    <td>${Math.round(row.orderWinRate * 100)}%</td>
+    <td>${row.averageMarginPerWin.toFixed(1)}</td>
+    <td>${Math.round(row.passRate * 100)}%</td>
+    <td>${esc(scoutingLine(row))}</td></tr>`).join('');
+  return `<div class="seed-banner"><span>LEAGUE ANALYTICS</span><span class="hash">Elo from the same ${league.duels.length} duels</span></div>
+    <p class="muted" style="font-size:19px">Elo, order win rate, average margin kept on a win, and pass rate,
+    folded from every order entry in the league above. Same seeds, same numbers — replay the league and
+    this table is identical.</p>
+    <div class="card"><table><thead><tr><th>Bot</th><th>Elo</th><th>Orders won</th><th>Avg margin</th><th>Pass</th><th>Scouting report</th></tr></thead>
+    <tbody>${scoutRows}</tbody></table></div>
+    <p class="reason">${esc(seatAdvantageNote(analysis))}</p>`;
+}
+
 export function renderLeaderboard() {
   const seeds = [11, 42, 97];
   const league = runRoundRobinLeague(BOT_ROSTER, seeds);
@@ -182,7 +201,8 @@ export function renderLeaderboard() {
     <div class="card"><table><thead><tr><th>#</th><th>Bot</th><th>W · D · L</th><th>League</th><th>Average score</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     <p class="reason">Sprint wins almost every order it bids on — then its 24 capacity is gone and patient bots
-    harvest the rest unopposed. That is the whole game: <strong>winning cheap can lose the duel.</strong></p>`;
+    harvest the rest unopposed. That is the whole game: <strong>winning cheap can lose the duel.</strong></p>
+    ${analyticsSection(league)}`;
 }
 
 export function renderVersionComparison() {

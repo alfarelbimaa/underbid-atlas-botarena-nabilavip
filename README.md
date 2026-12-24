@@ -41,6 +41,11 @@ node serve.ts          # then open http://localhost:8080
    why each order was won or lost. Seed and log hash are shown large.
 3. **Leaderboard** — round-robin of all six built-in bots (each pair, both seat
    orders, three seeds): wins, draws, losses, league points (3/1), average score.
+   Below the table, **League Analytics** folds the same 90 duels into Elo ratings,
+   order win rate, average margin kept on a win, pass rate and a one-line
+   scouting report per bot, plus how much of Seat A's edge is just the tie rule.
+   It is a pure function of the duel logs (`game/src/league-analytics.js`), so
+   replaying the league seeds reproduces every analytics number exactly.
 4. **Versions** — Taktik v1 vs Taktik v2 against the same three opponents on the
    same seeds, with the total difference and the orders where the result changed.
 5. **Developer** — the bot interface, a paste-your-own-bot box, and JSON export /
