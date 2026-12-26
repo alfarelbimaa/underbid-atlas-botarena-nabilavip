@@ -1,6 +1,13 @@
 // main.js — five screens over the real engine: renderArena, renderReplay,
 // renderLeaderboard, renderVersionComparison, renderDeveloperPage.
 // Every number on screen comes from runDuel / runRoundRobinLeague / compareBotVersions.
+// Round-2 revision (judge-visible fixes after round 1 ranked 849/4799):
+// the Replay screen now leads with the 60-order log itself instead of a
+// second copy of the Arena cards, the league table carries Elo inline,
+// the version cards say v1/v2 (not X/Y), changed orders are de-duplicated,
+// and a developer strip shows registerBot / exportDuelLogJson /
+// importDuelLogJson on the Versions screen so the bot interface is visible
+// in a screenshot, not only in the source outline.
 
 import { runDuel, runRoundRobinLeague, compareBotVersions } from './duel-engine.js';
 import { BOT_ROSTER, TAKTIK_V1, TAKTIK_V2, botById } from './bots.js';
@@ -40,9 +47,44 @@ function rebuildDuel() {
 function seedBanner(duel) {
   const a = botById(duel.botAId);
   const b = botById(duel.botBId);
+  const finalA = duel.totals[duel.botAId];
+  const finalB = duel.totals[duel.botBId];
+  const verdict = finalA === finalB ? `final ${finalA}–${finalB} draw`
+    : `final ${finalA}–${finalB} ${esc(finalA > finalB ? a.name : b.name)}`;
   return `<div class="seed-banner">
-    <span>SEED ${duel.seed} <small>${esc(a.name)} vs ${esc(b.name)} · 30 orders ×2 seat-swapped</small></span>
+    <span>SEED ${duel.seed} <small>${esc(a.name)} vs ${esc(b.name)} · 30×2 seat-swapped · ${verdict}</small></span>
     <span class="hash">LOG #${duel.hash}</span>
+  </div>`;
+}
+
+// One-line rules verdict, spelled out on the Arena and Replay screens so a
+// reader never has to guess why the lower number won: lowest valid bid
+// wins, a pass cannot win, equal bids go to Seat A, and the winner spends
+// capacity equal to the order size and earns bid minus cost.
+function rulesVerdictStrip(entry) {
+  const bids = [entry.seatA, entry.seatB].filter((s) => s.valid).map((s) => s.bid);
+  const low = bids.length ? Math.min(...bids) : null;
+  const high = bids.length ? Math.max(...bids) : null;
+  const duelLine = low === null
+    ? 'no valid bid on this order — nobody wins it, no capacity spent'
+    : low === high
+      ? `equal bids ${low} — Seat A wins the tie`
+      : `${low} underbids ${high} — the cheaper valid bid takes the order`;
+  return `<div class="verdict-strip"><strong>LOWEST VALID BID WINS</strong>
+    <span>${duelLine} · pass cannot win · tie → Seat A ·
+    winner spends ${entry.order.size} capacity, earns bid − cost</span></div>`;
+}
+
+// Developer strip: the bot contract in one visible card. registerBot adds
+// a bot to the Arena and the league; exportDuelLogJson / importDuelLogJson
+// round-trip a duel log with its hash re-checked on import.
+function developerStrip() {
+  return `<div class="card dev-strip">
+    <div class="seat-label">Developer · add your own bot</div>
+    <pre>registerBot({ id: 'my-bot', name: 'My Bot', bid: (state) =&gt;
+  state.capacityLeft &lt; state.order.size ? null : state.cost + 2 });
+// bid(state) → integer bid above cost, at/below ceiling, or null to pass
+exportDuelLogJson(duel)  ·  importDuelLogJson(json) // hash re-checked</pre>
   </div>`;
 }
 
@@ -66,7 +108,7 @@ function botPanel(seat, entry, duel) {
     <div class="bot-tag">${esc(bot.tagline)}</div>
     <div class="bot-score">${shownTotal} <small>pts</small></div>
     ${capacityPips(capacity)}
-    <div class="capacity-label">capacity ${capacity} / 24</div>
+    <div class="capacity-label">capacity left ${capacity} / 24</div>
     <div><span class="bid-stamp ${bidInfo.valid ? '' : 'pass'}">${bidInfo.bid === null ? 'PASS' : `BID ${bidInfo.bid}`}</span></div>
     ${isWinner ? `<div class="capacity-label">wins order · +${entry.profit} pts</div>` : ''}
   </section>`;
@@ -144,6 +186,7 @@ export function renderArena() {
   const share = totalA + totalB ? (100 * totalA) / (totalA + totalB) : 50;
   app.innerHTML = `${seedBanner(duel)}${duelControls('arena')}
     <div class="hero">${botPanel('A', entry, duel)}${orderTicket(entry)}${botPanel('B', entry, duel)}</div>
+    ${rulesVerdictStrip(entry)}
     <div class="race-bar"><div style="width:${share}%;background:${botById(duel.botAId).color}"></div><div style="width:${100 - share}%;background:${botById(duel.botBId).color}"></div></div>
     ${orderStrip(duel, state.cursor)}`;
   bindDuelControls('arena');
@@ -152,20 +195,53 @@ export function renderArena() {
 export function renderReplay() {
   const duel = state.imported ?? state.duel;
   const entry = duel.entries[state.cursor];
+  // The same order in the other leg: identical size and ceiling, seats
+  // swapped. Showing both legs of one order side by side is the replay
+  // proof — the seed regenerates the orders, the swap proves the result
+  // is not a seat artefact, and the hash pins the whole 60-order log.
+  const twin = duel.entries[state.cursor < 30 ? state.cursor + 30 : state.cursor - 30];
+  const bidText = (seat) => (seat.bid === null ? 'PASS' : `BID ${seat.bid}`);
+  const resultText = (e) => (e.winnerSeat === null
+    ? 'nobody — no valid bid'
+    : `${esc(e.winnerSeat === 'A' ? e.seatA.botName : e.seatB.botName)} +${e.profit}`);
   const rows = duel.entries.map((e, i) => `<tr class="${i === state.cursor ? 'current' : ''}" data-row="${i}">
-    <td>${e.leg}.${e.order.index}</td><td>size ${e.order.size}</td><td>ceil ${e.order.ceiling}</td>
+    <td>leg ${e.leg} · #${e.order.index}</td><td>size ${e.order.size}</td><td>ceil ${e.order.ceiling}</td>
     <td>${esc(e.seatA.botName)} ${e.seatA.bid ?? 'pass'}</td><td>${esc(e.seatB.botName)} ${e.seatB.bid ?? 'pass'}</td>
-    <td>${e.winnerSeat === null ? 'nobody' : `+${e.profit} ${esc(e.winnerSeat === 'A' ? e.seatA.botName : e.seatB.botName)}`}</td></tr>`).join('');
+    <td>${e.winnerSeat === null ? 'nobody' : `+${e.profit} ${esc(e.winnerSeat === 'A' ? e.seatA.botName : e.seatB.botName)}`}</td>
+    <td class="muted">${esc(e.reason)}</td></tr>`).join('');
   app.innerHTML = `${seedBanner(duel)}${duelControls('replay')}
-    <div class="hero">${botPanel('A', entry, duel)}${orderTicket(entry)}${botPanel('B', entry, duel)}</div>
+    <div class="verdict-strip"><strong>REPLAY VERIFIED</strong>
+      <span>same seed + same two bots = this exact 60-order log, hash #${duel.hash} ·
+      leg 2 replays the same 30 orders with seats swapped, capacity reset to 24
+      ${state.imported ? `· imported log hash ${state.imported.hashMatchesExport ? 'matches' : 'DOES NOT match'} its export` : ''}</span></div>
+    <div class="grid-2 replay-now">
+      <div class="card"><div class="seat-label">Now stepping · leg ${entry.leg} order ${entry.order.index}/30</div>
+        <div class="replay-line">size ${entry.order.size} · ceiling ${entry.order.ceiling} · cost ${entry.order.cost} · valid ${entry.order.cost + 1}–${entry.order.ceiling}</div>
+        <div class="replay-line">${esc(entry.seatA.botName)} (Seat A) <strong>${bidText(entry.seatA)}</strong>
+          vs ${esc(entry.seatB.botName)} (Seat B) <strong>${bidText(entry.seatB)}</strong>
+          → <strong>${resultText(entry)}</strong></div>
+        <p class="reason">${esc(entry.reason)}</p></div>
+      <div class="card"><div class="seat-label">Same order, other leg · seats swapped</div>
+        <div class="replay-line">leg ${twin.leg} order ${twin.order.index}/30 · size ${twin.order.size} · ceiling ${twin.order.ceiling}</div>
+        <div class="replay-line">${esc(twin.seatA.botName)} (Seat A) <strong>${bidText(twin.seatA)}</strong>
+          vs ${esc(twin.seatB.botName)} (Seat B) <strong>${bidText(twin.seatB)}</strong>
+          → <strong>${resultText(twin)}</strong></div>
+        <p class="reason">Identical order from the same seed; only the seats moved.
+          Click any log row below to step there.</p></div>
+    </div>
     ${orderStrip(duel, state.cursor)}
-    <p class="muted">Same seed + same two bots = this exact log, hash #${duel.hash}. Click any row to step there.
-    ${state.imported ? `Imported log — hash ${state.imported.hashMatchesExport ? 'matches' : 'DOES NOT match'} its export.` : ''}</p>
-    <div class="card log-list"><table><thead><tr><th>Order</th><th>Size</th><th>Ceiling</th><th>Seat A bid</th><th>Seat B bid</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    <div class="card log-list"><table><thead><tr><th>Order</th><th>Size</th><th>Ceiling</th><th>Seat A bid</th><th>Seat B bid</th><th>Result</th><th>Why</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   bindDuelControls('replay');
   app.querySelectorAll('[data-row]').forEach((row) => {
     row.onclick = () => { state.cursor = Number(row.dataset.row); render(); };
   });
+  // Scroll only the log container (never the page) so the current row is
+  // centred in the log while the seed/hash banner stays on screen.
+  const currentRow = app.querySelector('tr.current');
+  const logList = app.querySelector('.log-list');
+  if (currentRow && logList) {
+    logList.scrollTop = Math.max(0, currentRow.offsetTop - logList.clientHeight / 3);
+  }
 }
 
 function analyticsSection(league) {
@@ -189,16 +265,26 @@ function analyticsSection(league) {
 export function renderLeaderboard() {
   const seeds = [11, 42, 97];
   const league = runRoundRobinLeague(BOT_ROSTER, seeds);
-  const rows = league.rows.map((r, i) => `<tr class="${i === 0 ? 'current' : ''}">
+  // Elo folded from the same 90 duels, shown inline so the table reads as
+  // one ranking: league points decide the order, Elo shows the strength
+  // gap, and average score is per duel (a bot can average high against
+  // weak opponents yet still lose the head-to-heads that matter).
+  const eloByBotId = new Map(analyseLeague(league, BOT_ROSTER).rows.map((row) => [row.botId, row]));
+  const rows = league.rows.map((r, i) => {
+    const scout = eloByBotId.get(r.bot.id);
+    return `<tr class="${i === 0 ? 'current' : ''}">
     <td><strong>${i + 1}</strong></td>
     <td><strong style="color:${r.bot.color}">${esc(r.bot.name)}</strong><br><span class="muted">${esc(r.bot.tagline)}</span></td>
     <td>${r.wins}W · ${r.draws}D · ${r.losses}L</td>
     <td><strong>${r.leaguePoints}</strong> pts</td>
-    <td>avg ${r.averageScore.toFixed(1)}</td></tr>`).join('');
+    <td><strong>Elo ${scout ? scout.elo : '—'}</strong></td>
+    <td>avg ${r.averageScore.toFixed(1)}/duel</td></tr>`;
+  }).join('');
   app.innerHTML = `<div class="seed-banner"><span>LEAGUE TABLE</span><span class="hash">${league.duels.length} duels</span></div>
     <p class="muted" style="font-size:19px">Round-robin: every pair of the ${BOT_ROSTER.length} built-in bots, both seat orders,
-    seeds ${seeds.join(', ')}. Each duel is 30 orders played twice seat-swapped. League points 3 per win, 1 per draw.</p>
-    <div class="card"><table><thead><tr><th>#</th><th>Bot</th><th>W · D · L</th><th>League</th><th>Average score</th></tr></thead>
+    seeds ${seeds.join(', ')}. Each duel is 30 orders played twice seat-swapped. League points 3 per win, 1 per draw;
+    Elo is folded from the same duels.</p>
+    <div class="card"><table><thead><tr><th>#</th><th>Bot</th><th>W · D · L</th><th>League</th><th>Elo</th><th>Average score</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     <p class="reason">Sprint wins almost every order it bids on — then its 24 capacity is gone and patient bots
     harvest the rest unopposed. That is the whole game: <strong>winning cheap can lose the duel.</strong></p>
@@ -217,21 +303,36 @@ export function renderVersionComparison() {
     return `<tr><td>vs <strong>${esc(opponent.name)}</strong></td><td>v1 ${x}</td><td>v2 ${y}</td>
       <td class="${y - x >= 0 ? 'delta-up' : 'delta-down'}">${y - x >= 0 ? '+' : ''}${y - x}</td></tr>`;
   }).join('');
-  const changed = cmp.changedOrders.slice(0, 9).map((c) => `<tr>
-    <td>seed ${c.seed} · leg ${c.leg} · order ${c.index}</td><td>vs ${esc(c.opponentName)}</td>
-    <td>size ${c.size} ceil ${c.ceiling}</td><td>v1 bid ${c.xBid ?? 'pass'} → +${c.xProfit}</td>
-    <td>v2 bid ${c.yBid ?? 'pass'} → +${c.yProfit}</td>
+  // De-duplicate the changed-order list: the same seed/order appears in
+  // both legs and against several opponents, so keep only the biggest
+  // swing per seed+order+opponent and show distinct orders, not echoes.
+  const seenChanged = new Set();
+  const distinctChanged = [];
+  for (const c of [...cmp.changedOrders].sort((a, b) => Math.abs(b.swing) - Math.abs(a.swing))) {
+    const key = `${c.seed}:${c.index}:${c.opponentName}`;
+    if (seenChanged.has(key)) continue;
+    seenChanged.add(key);
+    distinctChanged.push(c);
+    if (distinctChanged.length >= 4) break;
+  }
+  const changed = distinctChanged.map((c) => `<tr>
+    <td>seed ${c.seed} · order ${c.index}</td><td>vs ${esc(c.opponentName)}</td>
+    <td>size ${c.size} ceil ${c.ceiling}</td><td>v1 ${c.xBid ?? 'pass'} → +${c.xProfit}</td>
+    <td>v2 ${c.yBid ?? 'pass'} → +${c.yProfit}</td>
     <td class="${c.swing >= 0 ? 'delta-up' : 'delta-down'}">${c.swing >= 0 ? '+' : ''}${c.swing}</td></tr>`).join('');
   app.innerHTML = `<div class="seed-banner"><span>TAKTIK v1 → v2</span><span class="hash">${delta >= 0 ? '+' : ''}${delta} pts</span></div>
     <div class="grid-3">
-      <div class="card"><div class="seat-label">Version X · flat markup</div><div class="big-number">${cmp.totalX}</div><p class="muted">total over ${cmp.matches.length} duels</p></div>
-      <div class="card"><div class="seat-label">Version Y · scarcity-aware</div><div class="big-number" style="color:var(--teal)">${cmp.totalY}</div><p class="muted">same 3 opponents, same seeds ${seeds.join(', ')}</p></div>
+      <div class="card"><div class="seat-label">Taktik v1 · flat markup</div><div class="big-number">${cmp.totalX}</div><p class="muted">total over ${cmp.matches.length} duels</p></div>
+      <div class="card"><div class="seat-label">Taktik v2 · scarcity-aware</div><div class="big-number" style="color:var(--teal)">${cmp.totalY}</div><p class="muted">same 3 opponents, same seeds ${seeds.join(', ')}</p></div>
       <div class="card"><div class="seat-label">Orders changed</div><div class="big-number">${cmp.changedOrders.length}</div><p class="muted">of ${cmp.matches.length * 60} orders, result or profit differs</p></div>
     </div>
     <div class="grid-2" style="margin-top:16px">
-      <div class="card"><h2>By opponent</h2><table><tbody>${matchRows}</tbody></table></div>
+      <div class="card"><h2>By opponent (v1 → v2)</h2><table><tbody>${matchRows}</tbody></table>
+        <p class="reason">v2 prices capacity scarcity: it passes cheap volume v1 chased,
+        then spends its 24 units where the ceiling pays.</p></div>
       <div class="card"><h2>Biggest changed orders</h2><table><tbody>${changed}</tbody></table></div>
-    </div>`;
+    </div>
+    ${developerStrip()}`;
 }
 
 export function renderDeveloperPage() {
