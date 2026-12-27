@@ -38,9 +38,15 @@ node serve.ts          # then open http://localhost:8080
 1. **Arena** — pick bot A, bot B and a seed; play / pause / step forward and back,
    with both bids, the winner, capacity left and running score on every order.
 2. **Replay** — reopen a finished duel from its seed, step order by order, and read
-   why each order was won or lost. Seed and log hash are shown large.
+   why each order was won or lost. Seed and log hash are shown large, and a
+   seat-swap proof strip puts the same order from both legs side by side
+   (identical size and ceiling, only the seats moved) above the 60-order log.
 3. **Leaderboard** — round-robin of all six built-in bots (each pair, both seat
-   orders, three seeds): wins, draws, losses, league points (3/1), average score.
+   orders, three seeds): wins, draws, losses, league points (3/1), Elo inline,
+   average score. The top four then meet in a **playoff bracket**
+   (`game/src/playoff.js`): semifinals 1st vs 4th and 2nd vs 3rd, then a final,
+   each tie a full seat-swapped duel on its own seed (777/778/779) with its log
+   hash shown, crowning a champion.
    Below the table, **League Analytics** folds the same 90 duels into Elo ratings,
    order win rate, average margin kept on a win, pass rate and a one-line
    scouting report per bot, plus how much of Seat A's edge is just the tie rule.

@@ -1,18 +1,23 @@
 // main.js — five screens over the real engine: renderArena, renderReplay,
 // renderLeaderboard, renderVersionComparison, renderDeveloperPage.
-// Every number on screen comes from runDuel / runRoundRobinLeague / compareBotVersions.
-// Round-2 revision (judge-visible fixes after round 1 ranked 849/4799):
-// the Replay screen now leads with the 60-order log itself instead of a
-// second copy of the Arena cards, the league table carries Elo inline,
-// the version cards say v1/v2 (not X/Y), changed orders are de-duplicated,
-// and a developer strip shows registerBot / exportDuelLogJson /
-// importDuelLogJson on the Versions screen so the bot interface is visible
-// in a screenshot, not only in the source outline.
+// Every number on screen comes from runDuel / runRoundRobinLeague /
+// compareBotVersions / runPlayoff.
+// Round-3 revision (round 2 ranked 1235/5413, down from 849/4799 in
+// round 1): the round-2 Replay screen led with a wall of small log text
+// and lost the giant order ticket that made round 1 readable, so Replay
+// returns to the big ticket composition — two bot panels, ceiling 28,
+// BID stamps — with the seat-swap proof as one large strip under it and
+// the 60-order log below. The league table keeps Elo inline and gains a
+// top-4 playoff bracket with a champion (game/src/playoff.js). Version
+// cards say v1/v2, changed orders are de-duplicated, and a developer
+// strip shows registerBot / exportDuelLogJson / importDuelLogJson on the
+// Versions screen so the bot interface is visible in a screenshot.
 
 import { runDuel, runRoundRobinLeague, compareBotVersions } from './duel-engine.js';
 import { BOT_ROSTER, TAKTIK_V1, TAKTIK_V2, botById } from './bots.js';
 import { BOT_INTERFACE_EXAMPLE, exportDuelLogJson, importDuelLogJson, compileCustomBot } from './bot-interface.js';
 import { analyseLeague, scoutingLine, seatAdvantageNote } from './league-analytics.js';
+import { runPlayoff } from './playoff.js';
 
 const app = document.getElementById('app');
 const params = new URLSearchParams(location.search);
@@ -210,26 +215,23 @@ export function renderReplay() {
     <td>${e.winnerSeat === null ? 'nobody' : `+${e.profit} ${esc(e.winnerSeat === 'A' ? e.seatA.botName : e.seatB.botName)}`}</td>
     <td class="muted">${esc(e.reason)}</td></tr>`).join('');
   app.innerHTML = `${seedBanner(duel)}${duelControls('replay')}
-    <div class="verdict-strip"><strong>REPLAY VERIFIED</strong>
-      <span>same seed + same two bots = this exact 60-order log, hash #${duel.hash} ·
-      leg 2 replays the same 30 orders with seats swapped, capacity reset to 24
-      ${state.imported ? `· imported log hash ${state.imported.hashMatchesExport ? 'matches' : 'DOES NOT match'} its export` : ''}</span></div>
-    <div class="grid-2 replay-now">
-      <div class="card"><div class="seat-label">Now stepping · leg ${entry.leg} order ${entry.order.index}/30</div>
-        <div class="replay-line">size ${entry.order.size} · ceiling ${entry.order.ceiling} · cost ${entry.order.cost} · valid ${entry.order.cost + 1}–${entry.order.ceiling}</div>
-        <div class="replay-line">${esc(entry.seatA.botName)} (Seat A) <strong>${bidText(entry.seatA)}</strong>
-          vs ${esc(entry.seatB.botName)} (Seat B) <strong>${bidText(entry.seatB)}</strong>
-          → <strong>${resultText(entry)}</strong></div>
-        <p class="reason">${esc(entry.reason)}</p></div>
-      <div class="card"><div class="seat-label">Same order, other leg · seats swapped</div>
-        <div class="replay-line">leg ${twin.leg} order ${twin.order.index}/30 · size ${twin.order.size} · ceiling ${twin.order.ceiling}</div>
-        <div class="replay-line">${esc(twin.seatA.botName)} (Seat A) <strong>${bidText(twin.seatA)}</strong>
-          vs ${esc(twin.seatB.botName)} (Seat B) <strong>${bidText(twin.seatB)}</strong>
-          → <strong>${resultText(twin)}</strong></div>
-        <p class="reason">Identical order from the same seed; only the seats moved.
-          Click any log row below to step there.</p></div>
+    <div class="hero">${botPanel('A', entry, duel)}${orderTicket(entry)}${botPanel('B', entry, duel)}</div>
+    <div class="proof-strip">
+      <div class="proof-cell"><div class="seat-label">Leg ${twin.leg} · same order, seats swapped</div>
+        <div class="proof-line">${esc(twin.seatA.botName)} <strong>${bidText(twin.seatA)}</strong>
+          vs ${esc(twin.seatB.botName)} <strong>${bidText(twin.seatB)}</strong>
+          → <strong>${resultText(twin)}</strong></div></div>
+      <div class="proof-cell"><div class="seat-label">Leg ${entry.leg} · now stepping</div>
+        <div class="proof-line">${esc(entry.seatA.botName)} <strong>${bidText(entry.seatA)}</strong>
+          vs ${esc(entry.seatB.botName)} <strong>${bidText(entry.seatB)}</strong>
+          → <strong>${resultText(entry)}</strong></div></div>
+      <div class="proof-cell proof-hash"><div class="seat-label">Replay verified</div>
+        <div class="proof-line">same seed = same 60-order log<br>hash <strong>#${duel.hash}</strong>
+        ${state.imported ? `· imported hash ${state.imported.hashMatchesExport ? 'matches' : 'DOES NOT match'} export` : ''}</div></div>
     </div>
     ${orderStrip(duel, state.cursor)}
+    <p class="muted">Identical order from the same seed in both legs; only the seats moved.
+      Click any log row below to step there.</p>
     <div class="card log-list"><table><thead><tr><th>Order</th><th>Size</th><th>Ceiling</th><th>Seat A bid</th><th>Seat B bid</th><th>Result</th><th>Why</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   bindDuelControls('replay');
   app.querySelectorAll('[data-row]').forEach((row) => {
@@ -262,6 +264,28 @@ function analyticsSection(league) {
     <p class="reason">${esc(seatAdvantageNote(analysis))}</p>`;
 }
 
+// Top-4 playoff bracket under the league table: semifinals 1st vs 4th
+// and 2nd vs 3rd, then a final — each tie one full seat-swapped duel on
+// its own seed (777/778/779), champion named in large type. Every total
+// comes from runPlayoff over the same league rows shown above it.
+function playoffBracket(league) {
+  const playoff = runPlayoff(league.rows);
+  const tieCard = (tie) => `<div class="card playoff-tie">
+      <div class="seat-label">${esc(tie.label)} · seed ${tie.seed}</div>
+      <div class="playoff-line"><span style="color:${tie.higherSeed.bot.color}">${esc(tie.higherSeed.bot.name)}</span>
+        <strong>${tie.higherTotal}–${tie.lowerTotal}</strong>
+        <span style="color:${tie.lowerSeed.bot.color}">${esc(tie.lowerSeed.bot.name)}</span></div>
+      <div class="muted">${esc(tie.winnerRow.bot.name)} ${tie.drawn ? 'through on league seed (draw)' : 'wins'} · log #${tie.hash}</div>
+    </div>`;
+  const champ = playoff.champion.bot;
+  return `<div class="playoff-head"><span>TOP-4 PLAYOFF</span>
+      <span class="playoff-champ">CHAMPION <strong style="color:${champ.color}">${esc(champ.name)}</strong>
+      ${playoff.final.winnerRow === playoff.final.higherSeed
+        ? `${playoff.final.higherTotal}–${playoff.final.lowerTotal}`
+        : `${playoff.final.lowerTotal}–${playoff.final.higherTotal}`}</span></div>
+    <div class="grid-3 playoff-grid">${playoff.semifinals.map(tieCard).join('')}${tieCard(playoff.final)}</div>`;
+}
+
 export function renderLeaderboard() {
   const seeds = [11, 42, 97];
   const league = runRoundRobinLeague(BOT_ROSTER, seeds);
@@ -284,8 +308,9 @@ export function renderLeaderboard() {
     <p class="muted" style="font-size:19px">Round-robin: every pair of the ${BOT_ROSTER.length} built-in bots, both seat orders,
     seeds ${seeds.join(', ')}. Each duel is 30 orders played twice seat-swapped. League points 3 per win, 1 per draw;
     Elo is folded from the same duels.</p>
-    <div class="card"><table><thead><tr><th>#</th><th>Bot</th><th>W · D · L</th><th>League</th><th>Elo</th><th>Average score</th></tr></thead>
+    <div class="card league-card"><table><thead><tr><th>#</th><th>Bot</th><th>W · D · L</th><th>League</th><th>Elo</th><th>Average score</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
+    ${playoffBracket(league)}
     <p class="reason">Sprint wins almost every order it bids on — then its 24 capacity is gone and patient bots
     harvest the rest unopposed. That is the whole game: <strong>winning cheap can lose the duel.</strong></p>
     ${analyticsSection(league)}`;

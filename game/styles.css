@@ -43,7 +43,7 @@ main { padding: 16px 26px 10px; max-width: 1320px; margin: 0 auto; }
 .seed-banner {
   display: flex; justify-content: space-between; align-items: baseline; gap: 18px; flex-wrap: wrap;
   font-family: 'Courier New', monospace; font-weight: bold;
-  font-size: 44px; letter-spacing: 0; margin: 2px 0 10px;
+  font-size: 46px; letter-spacing: 0; margin: 2px 0 10px;
 }
 .seed-banner .hash { color: var(--coral); }
 .seed-banner small { font-size: 15px; color: var(--muted); letter-spacing: 0; }
@@ -144,3 +144,27 @@ textarea.log { width: 100%; min-height: 150px; font-family: 'Courier New', monos
   .brand h1 { font-size: 28px; }
   .seed-banner { font-size: 30px; }
 }
+
+/* Round-3: seat-swap proof strip under the Replay ticket, compact league
+   table, and the top-4 playoff bracket with champion headline. */
+.proof-strip {
+  display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-top: 14px;
+}
+.proof-cell {
+  background: #fdf3da; border: 2px solid var(--ink); border-radius: 12px;
+  box-shadow: 3px 3px 0 rgba(23,35,59,.85); padding: 10px 16px; text-align: center;
+}
+.proof-line { font-family: 'Courier New', monospace; font-weight: bold; font-size: 21px; margin-top: 4px; line-height: 1.3; }
+.proof-hash .proof-line { color: var(--ink); }
+.proof-hash strong { color: var(--coral); }
+.league-card { padding: 8px 18px; }
+.league-card th, .league-card td { padding: 6px 12px; }
+.playoff-head {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 18px; flex-wrap: wrap;
+  font-family: 'Courier New', monospace; font-weight: bold; font-size: 34px; margin: 16px 0 8px;
+}
+.playoff-champ { color: var(--coral); }
+.playoff-grid { gap: 16px; }
+.playoff-tie { text-align: center; padding: 12px 14px; }
+.playoff-line { font-size: 27px; font-weight: bold; margin: 6px 0 2px; }
+.playoff-line strong { font-family: 'Courier New', monospace; }

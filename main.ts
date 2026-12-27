@@ -4,7 +4,10 @@
 // Two autonomous bots duel over 30 sealed-bid delivery orders, played twice with the
 // seats swapped; every screen (Arena, Replay, Leaderboard, Versions, Developer) is
 // driven by the same deterministic engine in game/src/duel-engine.js, so a seed plus
-// two bots always replays to the same log and the same log hash.
+// two bots always replays to the same log and the same log hash. Round-3 revision:
+// Replay leads with the giant order ticket again (seat-swap proof strip beneath it,
+// 60-order log below), and the Leaderboard adds a top-4 playoff bracket
+// (game/src/playoff.js, seeds 777/778/779) crowning a champion from the league table.
 // This program hands the entry in: it copies game/ and screenshots/ from beside this
 // file to /output and writes /output/dossier.json with the vendored make.fun library,
 // unchanged. Screenshots: 1-arena (cover), 2-replay, 3-leaderboard, 4-versions.
@@ -32,11 +35,13 @@ if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), joi
 // scorer would refuse (more than 4 screenshots or one over 256 KiB; more than 993 files in game/ or 48 MiB of game
 // files, in all, or a path under game/ over 1000 bytes: game/ counts beside /output's own 1000-entry cap, its
 // screenshots/ and dossier.json).
-// Underbid Atlas is five small source files, so the dossier text budget below is
-// mostly headroom: the whole game/ source is well under the 160 KiB cap, and the
-// four screenshots are each kept under 256 KiB at 1280 pixels wide.
+// Underbid Atlas is six small source files (engine, bots, bot interface, league
+// analytics, playoff bracket, screens), so the dossier text budget below is mostly
+// headroom: the whole game/ source is well under the 160 KiB cap, and the four
+// screenshots are each kept under 256 KiB at 1280 pixels wide.
 const underbidAtlasDossierTextBudget = 163840;
-const underbidAtlasScreenshotBudget = { max: 4, max_bytes: 262144 };
+const underbidAtlasPlayoffScreenshotBudget = { max: 4, max_bytes: 262144 };
+const underbidAtlasScreenshotBudget = underbidAtlasPlayoffScreenshotBudget;
 const caps: DossierCaps = {
   text_max_bytes: underbidAtlasDossierTextBudget,
   screenshots: underbidAtlasScreenshotBudget,
